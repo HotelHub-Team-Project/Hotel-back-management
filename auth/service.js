@@ -1,60 +1,110 @@
+// auth/service.js
 import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import { User } from "../user/model.js";
 
-const JWT_SECRET = process.env.JWT_SECRET_KEY || process.env.JWT_SECRET || "dev-secret";
+const JWT_SECRET =
+  process.env.JWT_SECRET_KEY ||
+  process.env.JWT_SECRET ||
+  "dev-secret";
 
-export const login = async (email, password) => {
-  if (!email || !password) {
-    const error = new Error("Email and password are required.");
-    error.status = 400;
-    throw error;
-  }
+// 🔹 사업자/관리자 회원가입
+export const register = async (data) => {
+  const {
+    name,
+    email,
+    password,
+    confirmPassword,
+    businessNumber,
+    phone,
+    role,
+  } = data;
 
-  const user = await User.findOne({ email });
-  if (!user) {
-    const error = new Error("INVALID_CREDENTIALS");
-    error.status = 401;
-    throw error;
-  }
+  // 기본 필수값 체크
+  if (!name || !email || !password) {
+    const err = new Error("NAME_EMAIL_PASSWORD_REQUIRED");
+    err.status = 400;
+    throw err;
+  }
 
-  const isMatch = await user.matchPassword(password);
-  if (!isMatch) {
-    const error = new Error("INVALID_CREDENTIALS");
-    error.status = 401;
-    throw error;
-  }
+  // 비밀번호 확인
+  if (confirmPassword && password !== confirmPassword) {
+    const err = new Error("PASSWORD_CONFIRM_MISMATCH");
+    err.status = 400;
+    throw err;
+  }
 
-  const token = jwt.sign(
-    { id: user._id, role: user.role },
-    JWT_SECRET,
-    { expiresIn: "7d" }
-  );
+  const userRole = role || "owner";
 
-  return { user, token };
+  // owner일 때 사업자 번호/핸드폰 필수
+  if (userRole === "owner") {
+    if (!businessNumber || !phone) {
+      const err = new Error("BUSINESS_NUMBER_AND_PHONE_REQUIRED");
+      err.status = 400;
+      throw err;
+    }
+  }
+
+  // 중복 이메일 체크
+  const existing = await User.findOne({ email });
+  if (existing) {
+    const err = new Error("USER_ALREADY_EXISTS");
+    err.status = 409;
+    throw err;
+  }
+
+  // 실제 유저 생성 (비밀번호 해시는 user/model.js의 pre('save')에서 처리)
+  const user = await User.create({
+    name,
+    email,
+    password,
+    role: userRole,
+    businessNumber: userRole === "owner" ? businessNumber : undefined,
+    phone,
+  });
+
+  const token = jwt.sign(
+    { id: user._id, role: user.role },
+    JWT_SECRET,
+    { expiresIn: "7d" }
+  );
+
+  return { user, token };
 };
 
-export const register = async (userData) => {
-  if (!userData.email || !userData.password || !userData.name) {
-    const error = new Error("Name, email, and password are required.");
-    error.status = 400;
-    throw error;
-  }
+// 🔹 로그인
+export const login = async (email, password) => {
+  if (!email || !password) {
+    const err = new Error("EMAIL_AND_PASSWORD_REQUIRED");
+    err.status = 400;
+    throw err;
+  }
 
-  const existingUser = await User.findOne({ email: userData.email });
-  if (existingUser) {
-    const error = new Error("USER_ALREADY_EXISTS");
-    error.status = 409;
-    throw error;
-  }
+  // 이메일로 유저 찾기
+  const user = await User.findOne({ email });
+  if (!user) {
+    const err = new Error("INVALID_CREDENTIALS");
+    err.status = 401;
+    throw err;
+  }
 
-  // Password hashing is handled by the pre('save') hook in user/model.js
-  const user = await User.create(userData);
+  // 비밀번호 비교
+  const isMatch = await bcrypt.compare(password, user.password);
+  if (!isMatch) {
+    const err = new Error("INVALID_CREDENTIALS");
+    err.status = 401;
+    throw err;
+  }
 
-  const token = jwt.sign(
-    { id: user._id, role: user.role },
-    JWT_SECRET,
-    { expiresIn: "7d" }
-  );
+  // 마지막 로그인 시간 업데이트 (선택)
+  user.lastLoginAt = new Date();
+  await user.save();
 
-  return { user, token };
+  const token = jwt.sign(
+    { id: user._id, role: user.role },
+    JWT_SECRET,
+    { expiresIn: "7d" }
+  );
+
+  return { user, token };
 };

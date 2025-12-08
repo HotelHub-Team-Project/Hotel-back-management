@@ -1,17 +1,12 @@
-// ⬇⬇ coupon/controller.js 전체를 이걸로 교체 ⬇⬇
+// coupon/controller.js
 import { successResponse, errorResponse } from "../common/response.js";
-import {
-  createCoupon,
-  getCouponsForAdmin,
-  deactivateCoupon,
-  getCouponsForOwner,
-} from "./service.js";
+import * as couponService from "./service.js";
 
 // ADMIN: 쿠폰 생성
 export const postCouponAsAdmin = async (req, res) => {
   try {
     const adminId = req.user.id;
-    const coupon = await createCoupon(req.body, adminId);
+    const coupon = await couponService.createCoupon(req.body, adminId);
 
     return res
       .status(201)
@@ -27,10 +22,17 @@ export const postCouponAsAdmin = async (req, res) => {
 // ADMIN: 쿠폰 목록 조회
 export const getCouponsAsAdmin = async (req, res) => {
   try {
-    const { ownerId, isActive, page = 1, limit = 20 } = req.query;
-
-    const data = await getCouponsForAdmin({
+    const {
       ownerId,
+      businessNumber, // 사업자번호로 필터 가능
+      isActive,
+      page = 1,
+      limit = 20,
+    } = req.query;
+
+    const data = await couponService.getCouponsForAdmin({
+      ownerId,
+      businessNumber,
       isActive,
       page,
       limit,
@@ -51,7 +53,7 @@ export const getCouponsAsAdmin = async (req, res) => {
 export const deactivateCouponAsAdmin = async (req, res) => {
   try {
     const { id } = req.params;
-    const coupon = await deactivateCoupon(id);
+    const coupon = await couponService.deactivateCoupon(id);
 
     return res
       .status(200)
@@ -70,7 +72,7 @@ export const getCouponsAsOwner = async (req, res) => {
     const ownerId = req.user.id;
     const { page = 1, limit = 20 } = req.query;
 
-    const data = await getCouponsForOwner({
+    const data = await couponService.getCouponsForOwner({
       ownerId,
       page,
       limit,
@@ -86,4 +88,3 @@ export const getCouponsAsOwner = async (req, res) => {
       .json(errorResponse(err.message, err.statusCode || 400));
   }
 };
-// ⬆⬆ coupon/controller.js 전체 교체 끝 ⬆⬆
